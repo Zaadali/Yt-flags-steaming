@@ -16,19 +16,38 @@ jobs:
       - name: Unzip the project
         run: |
           mkdir -p work
-          ZIP=$(ls -t *.zip 2>/dev/null | head -1 || true)
-          if [ -n "$ZIP" ]; then
-            echo "Using zip: $ZIP"
-            unzip -q -o "$ZIP" -d work
+          if ls *.zip > /dev/null 2>&1; then
+            ZIP=$(ls -t *.zip | head -1)
+            echo Using zip $ZIP
+            unzip -q -o $ZIP -d work
           else
-            echo "No zip in repo root, using repo files"
-            cp -r . work/ 2>/dev/null || true
+            echo No zip found, using repo files
+            cp -r . work/ || true
           fi
-          SETTINGS=$(find work -maxdepth 3 -name settings.gradle.kts | head -1)
-          if [ -z "$SETTINGS" ]; then echo "settings.gradle.kts not found"; exit 1; fi
-          echo "PROJ=$(dirname "$SETTINGS")" >> "$GITHUB_ENV"
+          find work -maxdepth 3 -name settings.gradle.kts | head -1 > settings.txt
+          test -s settings.txt || exit 1
+          echo PROJ=$(dirname $(cat settings.txt)) >> $GITHUB_ENV
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Build debug APK
+        working-directory: ${{ env.PROJ }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: Rename APK
+        working-directory: ${{ env.PROJ }}
+        run: cp app/build/outputs/apk/debug/*.apk YTFlags.apk
+
+      - name: Publish APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: YT Flags build ${{ github.run_number }}
+          files: ${{ env.PROJ }}/YTFlags.apk
